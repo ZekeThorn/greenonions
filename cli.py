@@ -20,6 +20,7 @@ from wallet import WalletManager
 from blockchain import Blockchain
 from network import NetworkSimulator
 from mixer import Mixer
+from trading import TradingEngine
 from utils import (
     generate_address, short_addr, short_hash, format_coin, format_usd,
     timestamp_now,
@@ -44,7 +45,7 @@ BANNER = r"""
 HELP_TEXT = """
 [bold green]COMMANDS:[/bold green]
 
-  [cyan]wallet create <coin>[/cyan]     Create a new wallet (BTC, XMR, ETH, LTC)
+  [cyan]wallet create <coin>[/cyan]     Create a new wallet (BTC, XMR, ETH, LTC, LTTC)
   [cyan]wallet list[/cyan]              List all wallets
   [cyan]wallet info <coin>[/cyan]       Show wallet details
   [cyan]wallet newaddr <coin>[/cyan]    Generate new receiving address
@@ -58,6 +59,12 @@ HELP_TEXT = """
   [cyan]mempool[/cyan]                 Show mempool status
   [cyan]confirm[/cyan]                 Fast-confirm all pending TXs
   [cyan]mine[/cyan]                    Mine a block (confirm mempool TXs)
+
+  [bold yellow]DAY TRADING:[/bold yellow]
+  [cyan]trade <coin>[/cyan]             Open live trading terminal
+  [cyan]buy <coin> <usd>[/cyan]         Buy coin with USD amount
+  [cyan]sell <coin>[/cyan]              Sell/close position
+  [cyan]positions[/cyan]               Show open trading positions
 
   [cyan]peers[/cyan]                   Show connected peers
   [cyan]network[/cyan]                 Show network status
@@ -83,6 +90,7 @@ class CLI:
         self.blockchain = Blockchain(self.log)
         self.network = NetworkSimulator(self.log)
         self.mixer = Mixer(self.log)
+        self.trading = TradingEngine(self.log, self.console)
         self.running = False
 
     def boot(self):
@@ -168,6 +176,10 @@ class CLI:
             "network": self._cmd_network,
             "prices": self._cmd_prices,
             "portfolio": self._cmd_portfolio,
+            "trade": self._cmd_trade,
+            "buy": self._cmd_buy,
+            "sell": self._cmd_sell,
+            "positions": self._cmd_positions,
             "log": self._cmd_log,
         }
 
@@ -509,3 +521,101 @@ class CLI:
                 )
         else:
             self.log.warn("CLI", f"Unknown log subcommand: '{sub}'")
+
+    # ── Trading Commands ────────────────────────────────
+
+    def _cmd_trade(self, parts):
+        if len(parts) < 2:
+            self.log.warn("CLI", "Usage: trade <coin>")
+            self.log.info("CLI", "Available coins: " + ", ".join(BASE_PRICES.keys()))
+            return
+        
+        coin = parts[1].upper()
+        if coin not in BASE_PRICES:
+            self.log.error("CLI", f"Unknown coin: {coin}", data={
+                "available": list(BASE_PRICES.keys()),
+            })
+            return
+        
+        # Duration in seconds (default 60, can be specified)
+        duration = 120
+        if len(parts) >= 3:
+            try:
+                duration = int(parts[2])
+            except ValueError:
+                duration = 120
+        
+        self.log.info("CLI", f"Opening trading terminal for {coin}...", data={
+            "coin": coin,
+            "duration": f"{duration}s",
+        })
+        time.sleep(0.5)
+        
+        self.trading.run_live_trading(coin, duration=duration)
+        self.console.clear()
+        self.log.info("CLI", "Returned from trading terminal")
+
+    def _cmd_buy(self, parts):
+        if len(parts) < 3:
+            self.log.warn("CLI", "Usage: buy <coin> <usd_amount>")
+            return
+        
+        coin = parts[1].upper()
+        try:
+            usd_amount = float(parts[2])
+        except ValueError:
+            self.log.error("CLI", "Invalid USD amount")
+            return
+        
+        if coin not in BASE_PRICES:
+            self.log.error("CLI", f"Unknown coin: {coin}")
+            return
+        
+        trade, error = self.trading.buy(coin, usd_amount)
+        if error:
+            self.log.error("TRADING", f"Buy failed: {error}")
+        else:
+            price = self.trading.prices.get(coin, 0)
+            self.log.notice("TRADING", f"[green]BUY ORDER FILLED[/green]", data={
+                "coin": coin,
+                "size": f"{trade['size']:.6f}",
+                "price": f"${price:,.2f}",
+                "value": f"${usd_amount:,.2f}",
+            })
+
+    def _cmd_sell(self, parts):
+        if len(parts) < 2:
+            self.log.warn("CLI", "Usage: sell <coin>")
+            return
+        
+        coin = parts[1].upper()
+        
+        trade, error = self.trading.sell(coin)
+        if error:
+            self.log.error("TRADING", f"Sell failed: {error}")
+        else:
+            pnl = trade.get('pnl', 0)
+            pnl_color = "green" if pnl >= 0 else "red"
+            sign = "+" if pnl >= 0 else ""
+            self.log.notice("TRADING", f"[red]SELL ORDER FILLED[/red]", data={
+                "coin": coin,
+                "size": f"{trade['size']:.6f}",
+                "price": f"${trade['price']:,.2f}",
+                "pnl": f"[{pnl_color}]{sign}${pnl:,.2f}[/{pnl_color}]",
+            })
+
+    def _cmd_positions(self, parts):
+        positions = self.trading.render_positions()
+        summary = self.trading.get_summary()
+        
+        pnl_color = "green" if summary["total_pnl"] >= 0 else "red"
+        sign = "+" if summary["total_pnl"] >= 0 else ""
+        
+        self.console.print(Panel(
+            positions,
+            title="[bold]Open Positions[/bold]",
+            subtitle=f"Balance: ${summary['balance_usd']:,.2f} | P&L: [{pnl_color}]{sign}${summary['total_pnl']:,.2f}[/{pnl_color}]",
+            border_style="cyan",
+            box=box.ROUNDED,
+        ))
+

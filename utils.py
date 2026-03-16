@@ -49,11 +49,25 @@ def generate_ltc_address():
     return prefix + body
 
 
+def generate_lttc_address():
+    """Generate a realistic-looking LTTC (Latte Coin) address."""
+    prefix = random.choice(["Lt", "lttc1"])
+    charset = string.ascii_letters + string.digits
+    if prefix == "lttc1":
+        charset = string.ascii_lowercase + string.digits
+        body_len = 37
+    else:
+        body_len = 40
+    body = ''.join(random.choices(charset, k=body_len))
+    return prefix + body
+
+
 ADDRESS_GENERATORS = {
     "BTC": generate_btc_address,
     "XMR": generate_xmr_address,
     "ETH": generate_eth_address,
     "LTC": generate_ltc_address,
+    "LTTC": generate_lttc_address,
 }
 
 

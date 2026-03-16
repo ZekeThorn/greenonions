@@ -87,6 +87,15 @@ SUPPORTED_COINS = {
         "avg_block_time": 150,
         "fee_range": (0.0001, 0.001),
     },
+    "LTTC": {
+        "name": "Latte Coin",
+        "symbol": "LTTC",
+        "prefix": ["Lt", "lttc1"],
+        "addr_len": 42,
+        "confirmations_required": 4,
+        "avg_block_time": 30,
+        "fee_range": (0.00001, 0.0005),
+    },
 }
 
 # ── Market Prices (USD) ─────────────────────────────────
@@ -95,6 +104,7 @@ BASE_PRICES = {
     "XMR": 215.80,
     "ETH": 3_820.00,
     "LTC": 112.50,
+    "LTTC": 0.0847,
 }
 
 # ── Mixer Config ─────────────────────────────────────────
